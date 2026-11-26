@@ -5,7 +5,7 @@
   "RT_MANIFEST": {
     "#1": {
       "0409": {
-        "identity": { "name": "WiFiTransfer", "version": "1.0.0.0" },
+        "identity": { "name": "WiFiTransfer", "version": "1.1.0.0" },
         "description": "WiFi Transfer",
         "minimum-os": "win10",
         "execution-level": "as invoker",
@@ -27,17 +27,17 @@
   "RT_VERSION": {
     "#1": {
       "0000": {
-        "fixed": { "file_version": "1.0.0.0", "product_version": "1.0.0.0" },
+        "fixed": { "file_version": "1.1.0.0", "product_version": "1.1.0.0" },
         "info": {
           "0409": {
             "CompanyName": "WiFi Transfer",
             "FileDescription": "WiFi Transfer - send files between PC and phone",
-            "FileVersion": "1.0.0",
+            "FileVersion": "1.1.0",
             "InternalName": "WiFiTransfer",
             "LegalCopyright": "",
             "OriginalFilename": "WiFiTransfer.exe",
             "ProductName": "WiFi Transfer",
-            "ProductVersion": "1.0.0"
+            "ProductVersion": "1.1.0"
           }
         }
       }

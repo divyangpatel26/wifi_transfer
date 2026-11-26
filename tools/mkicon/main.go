@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -43,7 +44,11 @@ func inArrow(x, y, cx float64, up bool) bool {
 	return inRoundRect(x, y, cx-shaftW, top+headH-0.01, cx+shaftW, bottom, shaftW)
 }
 
-func render(size int) *image.NRGBA {
+func render(size int) *image.NRGBA { return renderInset(size, 0) }
+
+// renderInset draws the tile inside a margin (a fraction of the canvas), as
+// macOS icons use (about 10% on each side).
+func renderInset(size int, inset float64) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	const ss = 4
 	top := [3]float64{20, 184, 166} // teal-500
@@ -53,8 +58,8 @@ func render(size int) *image.NRGBA {
 			var bgA, fgA float64
 			for sy := 0; sy < ss; sy++ {
 				for sx := 0; sx < ss; sx++ {
-					x := (float64(px) + (float64(sx)+0.5)/ss) / float64(size)
-					y := (float64(py) + (float64(sy)+0.5)/ss) / float64(size)
+					x := ((float64(px)+(float64(sx)+0.5)/ss)/float64(size) - inset) / (1 - 2*inset)
+					y := ((float64(py)+(float64(sy)+0.5)/ss)/float64(size) - inset) / (1 - 2*inset)
 					if inRoundRect(x, y, 0.02, 0.02, 0.98, 0.98, 0.22) {
 						bgA++
 						if inArrow(x, y, 0.36, true) || inArrow(x, y, 0.64, false) {
@@ -67,7 +72,7 @@ func render(size int) *image.NRGBA {
 			if bgA == 0 {
 				continue
 			}
-			t := float64(py) / float64(size)
+			t := math.Max(0, math.Min(1, (float64(py)/float64(size)-inset)/(1-2*inset)))
 			f := fgA / bgA
 			var c [3]float64
 			for i := range c {
@@ -90,6 +95,17 @@ func main() {
 	os.MkdirAll("assets", 0o755)
 	os.WriteFile("assets/icon.png", encodePNG(render(256)), 0o644)
 	os.WriteFile("web/icon.png", encodePNG(render(128)), 0o644)
+	// macOS app icon set (converted to AppIcon.icns with iconutil)
+	os.MkdirAll("assets/AppIcon.iconset", 0o755)
+	for _, s := range []int{16, 32, 128, 256, 512} {
+		os.WriteFile(fmt.Sprintf("assets/AppIcon.iconset/icon_%dx%d.png", s, s), encodePNG(renderInset(s, 0.1)), 0o644)
+		os.WriteFile(fmt.Sprintf("assets/AppIcon.iconset/icon_%dx%d@2x.png", s, s), encodePNG(renderInset(s*2, 0.1)), 0o644)
+	}
+
+	// webOS TV app icons
+	os.MkdirAll("tv/app", 0o755)
+	os.WriteFile("tv/app/icon.png", encodePNG(render(80)), 0o644)
+	os.WriteFile("tv/app/largeIcon.png", encodePNG(render(130)), 0o644)
 
 	sizes := []int{16, 20, 24, 32, 40, 48, 64, 128, 256}
 	var pngs [][]byte

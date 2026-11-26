@@ -1,0 +1,4 @@
+.DS_Store
+tv/node_modules/
+dist/mac/
+assets/AppIcon.iconset/

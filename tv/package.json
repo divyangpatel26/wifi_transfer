@@ -1,0 +1,12 @@
+{
+  "name": "wifitransfer-tv",
+  "private": true,
+  "scripts": {
+    "package": "ares-package --no-minify app -o ../dist",
+    "install-tv": "ares-install ../dist/com.wifitransfer.tv_1.0.0_all.ipk",
+    "launch": "ares-launch com.wifitransfer.tv"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "*"
+  }
+}

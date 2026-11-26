@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WiFi Transfer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="root">
+  <header class="top">
+    <img src="largeIcon.png" alt="">
+    <h1>WiFi Transfer</h1>
+    <span class="spacer"></span>
+    <span class="status" id="status"></span>
+  </header>
+
+  <!-- 1. Find the PC -->
+  <section class="screen" id="scr-scan">
+    <h2>Find your PC</h2>
+    <p class="lead">Open <b>WiFi Transfer</b> on your Windows PC. Both the PC and this TV must be on the same network.</p>
+    <div class="card">
+      <div class="scanline"><span id="scanText">Looking for your PC&hellip;</span><span class="spacer"></span><span id="scanPct"></span></div>
+      <div class="bar"><i id="scanBar"></i></div>
+      <div id="found" class="list"></div>
+    </div>
+    <div class="buttons">
+      <button class="f" id="btnRescan">Search again</button>
+      <button class="f" id="btnManual">Type the PC address</button>
+    </div>
+  </section>
+
+  <!-- 2. Type the address -->
+  <section class="screen" id="scr-manual">
+    <h2>Type the PC address</h2>
+    <p class="lead">You can find it on the PC under <b>"Or type this in the phone's browser"</b>.</p>
+    <div class="entry mono" id="addrEntry"></div>
+    <div class="keypad" id="addrPad"></div>
+    <div class="err" id="manualErr"></div>
+  </section>
+
+  <!-- 3. PIN -->
+  <section class="screen" id="scr-pair">
+    <h2>Enter the PIN</h2>
+    <p class="lead">Type the 6-digit PIN shown on <b id="pairPc">your PC</b>. You only need to do this once.</p>
+    <div class="pinboxes mono" id="pinBoxes"></div>
+    <div class="keypad" id="pinPad"></div>
+    <div class="err" id="pairErr"></div>
+  </section>
+
+  <!-- 4. Files -->
+  <section class="screen" id="scr-files">
+    <div class="filebar">
+      <div>
+        <h2 id="filesTitle">Files on PC</h2>
+        <p class="lead small">Plug your pen drive into the TV. Select files, then choose <b>Save to USB</b>.</p>
+      </div>
+      <span class="spacer"></span>
+      <button class="f primary" id="btnSave" disabled>Save to USB</button>
+      <button class="f" id="btnAll">Select all</button>
+      <button class="f" id="btnPc">Change PC</button>
+    </div>
+    <div id="fileList" class="list files"></div>
+    <div class="empty" id="noFiles" hidden>
+      <div class="big">No files on the PC yet</div>
+      <div>Drag files into WiFi Transfer on your PC, or send them from your phone. They'll appear here.</div>
+    </div>
+  </section>
+
+  <!-- message overlay -->
+  <div class="overlay" id="overlay" hidden>
+    <div class="box">
+      <h2 id="ovTitle"></h2>
+      <p id="ovText"></p>
+      <div class="buttons" id="ovButtons"></div>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -9,6 +9,7 @@ package main
 import (
 	"archive/zip"
 	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -32,7 +34,7 @@ import (
 
 const (
 	appName      = "WiFi Transfer"
-	appVersion   = "1.0.0"
+	appVersion   = "1.1.0"
 	appSignature = "wifitransfer-v1"
 )
 
@@ -42,7 +44,8 @@ var webFS embed.FS
 // ---------- settings ----------
 
 type config struct {
-	Folder string `json:"folder"`
+	Folder string     `json:"folder"`
+	TVs    []pairedTV `json:"tvs,omitempty"`
 }
 
 func configPath() string {
@@ -89,6 +92,13 @@ type app struct {
 	pin     string
 	port    int
 	devices map[string]*device // by IP
+	saved   string             // folder stored in config (may differ from -dir)
+	tvs     []pairedTV
+}
+
+// persist writes settings; callers must hold a.mu.
+func (a *app) persist() error {
+	return saveConfig(config{Folder: a.saved, TVs: a.tvs})
 }
 
 func (a *app) folder() string {
@@ -99,10 +109,11 @@ func (a *app) folder() string {
 
 func main() {
 	cfg := loadConfig()
-	if cfg.Folder == "" {
-		cfg.Folder = defaultFolder()
+	startDir := cfg.Folder
+	if startDir == "" {
+		startDir = defaultFolder()
 	}
-	dir := flag.String("dir", cfg.Folder, "shared folder for sent and received files")
+	dir := flag.String("dir", startDir, "shared folder for sent and received files")
 	port := flag.Int("port", 8765, "port to listen on")
 	browser := flag.Bool("browser", false, "use the web browser instead of the app window")
 	flag.Parse()
@@ -121,7 +132,7 @@ func main() {
 		fatal("Cannot create the shared folder:\n%s\n\n%v", *dir, err)
 	}
 
-	a := &app{dir: *dir, pin: newPIN(), port: *port, devices: map[string]*device{}}
+	a := &app{dir: *dir, pin: newPIN(), port: *port, devices: map[string]*device{}, saved: cfg.Folder, tvs: cfg.TVs}
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", *port))
 	if err != nil {
@@ -170,6 +181,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/files/{name}", a.auth(a.handleDelete))
 	mux.HandleFunc("GET /dl/{name}", a.auth(a.handleDownload))
 	mux.HandleFunc("GET /api/zip", a.auth(a.handleZip))
+	a.tvRoutes(mux)
 	// PC-only controls
 	mux.HandleFunc("GET /api/qr.png", a.hostOnly(a.handleQR))
 	mux.HandleFunc("POST /api/open-folder", a.hostOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -194,21 +206,40 @@ func (a *app) routes() http.Handler {
 
 // ---------- auth ----------
 
+// isLoopback reports whether the request is the PC user's own window: it must
+// come from this machine, be addressed to localhost (blocks DNS rebinding) and
+// not be sent by some other website open on the PC.
 func isLoopback(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	h, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		h = r.Host
+	}
+	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
+		return false
+	}
+	return true
 }
 
 func (a *app) authorized(r *http.Request) bool {
 	if isLoopback(r) {
 		return true
 	}
+	if _, ok := a.tvFor(r); ok {
+		return true
+	}
 	c, err := r.Cookie("wt_pin")
-	return err == nil && c.Value == a.pin
+	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(a.pin)) == 1
 }
 
 func (a *app) auth(h http.HandlerFunc) http.HandlerFunc {
@@ -239,11 +270,16 @@ func (a *app) seen(r *http.Request) {
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	name := deviceName(r.UserAgent())
+	if tv, ok := a.tvForLocked(r); ok {
+		name = tv.Name
+	}
 	d, ok := a.devices[ip]
 	if !ok {
-		d = &device{IP: ip, Name: deviceName(r.UserAgent())}
+		d = &device{IP: ip}
 		a.devices[ip] = d
 	}
+	d.Name = name
 	d.LastSeen = time.Now().UnixMilli()
 }
 
@@ -263,6 +299,8 @@ func (a *app) connectedDevices() []device {
 
 func deviceName(ua string) string {
 	switch {
+	case strings.Contains(ua, "Web0S") || strings.Contains(ua, "webOS"):
+		return "LG TV"
 	case strings.Contains(ua, "iPhone"):
 		return "iPhone"
 	case strings.Contains(ua, "iPad"):
@@ -313,8 +351,12 @@ func (a *app) handleIcon(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct{ PIN string }
 	json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body)
-	if strings.TrimSpace(body.PIN) != a.pin {
-		time.Sleep(700 * time.Millisecond) // slow down guessing
+	if pinLocked() {
+		jsonErr(w, http.StatusTooManyRequests, "Too many wrong PINs. Wait a few minutes and try again.")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(body.PIN)), []byte(a.pin)) != 1 {
+		pinFailed() // slows down and counts guesses
 		jsonErr(w, http.StatusUnauthorized, "Wrong PIN. Check the number shown on the PC.")
 		return
 	}
@@ -333,7 +375,7 @@ func (a *app) phoneURLs() []string {
 }
 
 func (a *app) handleInfo(w http.ResponseWriter, r *http.Request) {
-	info := map[string]any{"host": isLoopback(r), "version": appVersion}
+	info := map[string]any{"host": isLoopback(r), "version": appVersion, "os": runtime.GOOS}
 	if isLoopback(r) {
 		info["urls"] = a.phoneURLs()
 		info["pin"] = a.pin
@@ -341,6 +383,7 @@ func (a *app) handleInfo(w http.ResponseWriter, r *http.Request) {
 		info["devices"] = a.connectedDevices()
 		info["window"] = inAppWindow()
 		info["canPickFolder"] = canPickFolder()
+		info["tvs"] = a.tvList()
 	}
 	writeJSON(w, info)
 }
@@ -638,9 +681,9 @@ func (a *app) handleChangeFolder(w http.ResponseWriter, r *http.Request) {
 	os.Remove(probe.Name())
 
 	a.mu.Lock()
-	a.dir = dir
+	a.dir, a.saved = dir, dir
+	a.persist()
 	a.mu.Unlock()
-	saveConfig(config{Folder: dir})
 	writeJSON(w, map[string]any{"changed": true, "folder": dir})
 }
 

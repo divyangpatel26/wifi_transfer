@@ -1,8 +1,8 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package main
 
-// Development fallback for macOS/Linux: the page opens in the default
+// Fallback for Linux and other systems: the page opens in the default
 // browser instead of a native window.
 
 import (

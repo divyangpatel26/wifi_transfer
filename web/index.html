@@ -195,19 +195,25 @@
           <select id="addrPick" hidden aria-label="Network"></select>
         </div>
         <div><label>PIN</label><div class="pin mono" id="pin"></div></div>
+        <div id="tvBox" hidden>
+          <label>Paired TVs</label>
+          <ul id="tvList" style="list-style:none;margin:0;padding:0;display:grid;gap:4px"></ul>
+        </div>
       </div>
+      <div class="small muted" style="margin-top:12px">Got an LG TV? Open <b>WiFi Transfer</b> on the TV and enter this PIN once to save files to a pen drive.</div>
     </div>
     <div class="nonet" id="noNet" hidden>
       <svg class="i" style="width:36px;height:36px;color:var(--muted)"><use href="#i-wifi"/></svg>
       <h2 style="margin:8px 0 4px">Not connected to Wi-Fi</h2>
-      <div class="muted small">Connect this PC to a Wi-Fi or home network. This screen updates by itself.</div>
+      <div class="muted small">Connect this computer to a Wi-Fi or home network. This screen updates by itself.</div>
     </div>
     <details class="help">
       <summary>Phone can't connect?</summary>
       <ul>
         <li>Check that both devices are on the same Wi-Fi (not a guest network).</li>
-        <li>In Windows Settings &rarr; Network, set this network to <b>Private</b>.</li>
-        <li>If Windows Firewall asked about WiFi Transfer, choose <b>Allow</b>.</li>
+        <li class="win-only">In Windows Settings &rarr; Network, set this network to <b>Private</b>.</li>
+        <li class="win-only">If Windows Firewall asked about WiFi Transfer, choose <b>Allow</b>.</li>
+        <li class="mac-only" hidden>If your Mac asked whether WiFi Transfer may accept incoming connections, choose <b>Allow</b>. You can check it in System Settings &rarr; Network &rarr; Firewall.</li>
         <li>Mobile data / VPN on the phone can block local connections; turn them off.</li>
       </ul>
     </details>
@@ -326,6 +332,10 @@ async function start() {
     $("connect").hidden = false; $("folderbar").hidden = false;
     $("quit").hidden = !!info.window;
     $("changeFolder").hidden = !info.canPickFolder;
+    if (info.os === "darwin") {
+      document.querySelectorAll(".win-only").forEach(e => e.hidden = true);
+      document.querySelectorAll(".mac-only").forEach(e => e.hidden = false);
+    }
     $("dropTitle").textContent = "Send files to your phone";
     $("dropHint").textContent = "Drag and drop files anywhere in this window, or choose them.";
     $("listTitle").textContent = "Shared files";
@@ -354,6 +364,7 @@ function renderHost() {
   $("hasNet").hidden = !urls.length; $("noNet").hidden = !!urls.length;
   $("pin").textContent = info.pin;
   $("folder").textContent = info.folder;
+  renderTVs(info.tvs || []);
   if (!urls.length) return;
   if (!urls.includes(shownUrl)) shownUrl = urls[0];
   $("addr").textContent = shownUrl.replace(/^http:\/\//, "").replace(/\/$/, "");
@@ -364,7 +375,25 @@ function renderHost() {
   if ($("addrPick").dataset.o !== opts) { $("addrPick").innerHTML = opts; $("addrPick").dataset.o = opts; }
   $("addrPick").value = shownUrl;
 }
-$("addrPick").onchange = (e) => { shownUrl = e.target.value; renderHost(); };
+let tvKey = "";
+function renderTVs(tvs) {
+  const key = JSON.stringify(tvs);
+  if (key === tvKey) return;
+  tvKey = key;
+  $("tvBox").hidden = !tvs.length;
+  const ul = $("tvList"); ul.innerHTML = "";
+  for (const tv of tvs) {
+    const li = document.createElement("li"); li.className = "row";
+    li.innerHTML = `<span class="grow" style="font-weight:600"></span><button class="icon-btn del" title="Unpair this TV">${icon("trash")}</button>`;
+    li.querySelector("span").textContent = tv.name;
+    li.querySelector("button").onclick = async () => {
+      if (!await ask("Unpair this TV?", `"${tv.name}" will need the PIN again to connect.`, "Unpair")) return;
+      try { await post(`/api/tvs/${tv.id}/remove`); tvKey = ""; info = await api("/api/info"); renderHost(); } catch (e) { toast(e.message); }
+    };
+    ul.appendChild(li);
+  }
+}
+$("addrPick").onchange =(e) => { shownUrl = e.target.value; renderHost(); };
 $("copyAddr").onclick = async () => {
   try { await navigator.clipboard.writeText(shownUrl); toast("Address copied", true); } catch { toast("Couldn't copy"); }
 };
@@ -498,7 +527,7 @@ $("changeFolder").onclick = async () => {
 $("quit").onclick = async () => {
   if (!await ask("Stop WiFi Transfer?", "Your phone will be disconnected until you open it again.", "Stop")) return;
   await post("/api/quit").catch(() => {});
-  document.body.innerHTML = '<div class="card" style="max-width:420px;margin:15vh auto;text-align:center"><h2>WiFi Transfer is stopped</h2><p class="muted">Open it again from the Start menu to reconnect.</p></div>';
+  document.body.innerHTML = '<div class="card" style="max-width:420px;margin:15vh auto;text-align:center"><h2>WiFi Transfer is stopped</h2><p class="muted">Open it again to reconnect.</p></div>';
 };
 
 start().catch(() => {});
