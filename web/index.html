@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>WiFi Transfer</title>
+<style>
+  :root {
+    --bg: #f3f5f4; --card: #ffffff; --sunk: #f7f9f8; --text: #14201d; --muted: #5b6b67;
+    --line: #e2e8e6; --accent: #0f766e; --accent-hover: #0b5f58; --accent-ink: #ffffff; --accent-soft: #e2f3ef;
+    --ok: #15803d; --warn: #b45309; --danger: #b42318; --danger-soft: #fdecea; --radius: 14px;
+    --shadow: 0 1px 2px rgba(16,24,22,.05), 0 4px 16px rgba(16,24,22,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0d1312; --card: #151d1b; --sunk: #111816; --text: #e7eeec; --muted: #93a39f;
+      --line: #25302d; --accent: #2dd4bf; --accent-hover: #5eead4; --accent-ink: #052824; --accent-soft: #12302b;
+      --ok: #4ade80; --warn: #fbbf24; --danger: #f97066; --danger-soft: #3a1714; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14.5px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent; }
+  svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- top bar ---------- */
+  .topbar { display: flex; align-items: center; gap: 10px; padding: 14px 22px; }
+  .topbar img { width: 28px; height: 28px; }
+  .topbar h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .spacer { flex: 1; }
+  .status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px;
+    background: var(--card); border: 1px solid var(--line); font-weight: 550; font-size: 13.5px; }
+  .status .led { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 20%, transparent); }
+  .status.on .led { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
+  .status.off .led { background: var(--danger); box-shadow: none; }
+
+  /* ---------- layout ---------- */
+  main { max-width: 1180px; margin: 0 auto; padding: 0 22px 22px; display: grid; gap: 18px; }
+  main.host { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
+  @media (max-width: 820px) { main.host { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
+  h2 { font-size: 15px; margin: 0 0 14px; font-weight: 650; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .wrap { flex-wrap: wrap; }
+
+  /* ---------- buttons ---------- */
+  button, .btn { appearance: none; border: 1px solid var(--line); background: var(--card); color: var(--text);
+    padding: 8px 14px; border-radius: 9px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; white-space: nowrap; transition: background .12s, border-color .12s; }
+  button:hover, .btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: var(--sunk); }
+  button:focus-visible, .btn:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary { background: var(--accent) !important; color: var(--accent-ink) !important; border-color: var(--accent) !important; }
+  .primary:hover { background: var(--accent-hover) !important; }
+  .icon-btn { padding: 7px; border-color: transparent; background: transparent; color: var(--muted); }
+  .icon-btn:hover { color: var(--text); }
+  .icon-btn.del:hover { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+  .big { padding: 14px 22px; font-size: 16px; border-radius: 12px; }
+  .full { width: 100%; }
+
+  /* ---------- connect panel ---------- */
+  .qrwrap { background: #fff; border-radius: 12px; padding: 10px; border: 1px solid var(--line); }
+  .qr { width: 100%; aspect-ratio: 1; display: block; image-rendering: pixelated; }
+  ol.steps { margin: 16px 0 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 10px; }
+  ol.steps li { counter-increment: s; display: flex; gap: 10px; align-items: flex-start; }
+  ol.steps li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft);
+    color: var(--accent); font-weight: 700; font-size: 12px; display: grid; place-items: center; margin-top: 1px; }
+  .kv { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  .kv label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
+  .mono { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; }
+  .addr { font-weight: 600; font-size: 14.5px; word-break: break-all; }
+  .pin { font-weight: 700; font-size: 24px; letter-spacing: .22em; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); width: 100%; margin-top: 6px; }
+  details.help { margin-top: 14px; font-size: 13px; }
+  details.help summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  details.help ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); display: grid; gap: 4px; }
+  .nonet { text-align: center; padding: 30px 10px; }
+
+  /* ---------- send area ---------- */
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 30px 18px; text-align: center; background: var(--sunk); transition: .15s; }
+  .drop .title { font-size: 17px; font-weight: 650; margin: 10px 0 4px; }
+  .drop .hint { margin-bottom: 16px; }
+  .drop .badge { width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); display: inline-grid; place-items: center; }
+  .drop .badge svg { width: 26px; height: 26px; }
+  .progress { margin-top: 14px; display: none; padding: 14px; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); }
+  .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 8px 0; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+
+  /* ---------- file list ---------- */
+  .listhead { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .listhead h2 { margin: 0; }
+  .count { background: var(--sunk); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  ul.files { list-style: none; margin: 0; padding: 0; }
+  ul.files li { display: flex; align-items: center; gap: 12px; padding: 10px 8px; margin: 0 -8px; border-radius: 10px; }
+  ul.files li + li { border-top: 1px solid var(--line); }
+  ul.files li:hover { background: var(--sunk); }
+  ul.files li.new { animation: flash 2.4s ease-out; }
+  @keyframes flash { 0%, 30% { background: var(--accent-soft); } 100% { background: transparent; } }
+  .thumb { width: 42px; height: 42px; border-radius: 9px; background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font: 700 10.5px "Cascadia Mono", Consolas, monospace; flex: none; text-transform: uppercase; overflow: hidden; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .fname { font-weight: 600; word-break: break-word; line-height: 1.3; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .grow { flex: 1; min-width: 0; }
+  .actions { display: flex; gap: 2px; align-items: center; }
+  .empty { text-align: center; padding: 34px 10px; color: var(--muted); }
+  .empty svg { width: 34px; height: 34px; opacity: .6; margin-bottom: 6px; }
+
+  .folderbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .folderbar .path { flex: 1; min-width: 200px; font-size: 13px; color: var(--muted); word-break: break-all; }
+  .folderbar .path b { color: var(--text); font-weight: 600; }
+
+  /* ---------- phone ---------- */
+  body.phone main { max-width: 560px; padding: 0 14px 30px; }
+  body.phone .topbar { padding: 14px 16px; }
+  body.phone .actions .label { display: none; }
+  .banner { display: none; margin: 0 14px 12px; padding: 12px 14px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+
+  /* ---------- login ---------- */
+  #login { max-width: 400px; width: calc(100% - 32px); margin: 8vh auto; text-align: center; }
+  #login img { width: 56px; height: 56px; }
+  #login input { font: 700 30px "Cascadia Mono", Consolas, ui-monospace, monospace; letter-spacing: .3em; text-align: center; width: 100%;
+    padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--sunk); color: var(--text); margin: 16px 0 6px; }
+  .err { color: var(--danger); min-height: 1.4em; font-size: 14px; margin-bottom: 8px; }
+
+  /* ---------- overlays ---------- */
+  .dropcover { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: color-mix(in srgb, var(--accent) 16%, transparent);
+    backdrop-filter: blur(2px); }
+  .dropcover.show { display: grid; }
+  .dropcover div { background: var(--card); border: 2px dashed var(--accent); border-radius: 18px; padding: 34px 48px; font-size: 18px; font-weight: 650; text-align: center; pointer-events: none; }
+  .modal { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; background: rgba(0,0,0,.35); padding: 16px; }
+  .modal.show { display: grid; }
+  .modal .box { background: var(--card); border-radius: 16px; padding: 22px; max-width: 400px; width: 100%; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+  .modal h3 { margin: 0 0 6px; font-size: 17px; }
+  .modal p { margin: 0 0 18px; color: var(--muted); word-break: break-word; }
+  .modal .row { justify-content: flex-end; }
+  .danger-btn { background: var(--danger) !important; border-color: var(--danger) !important; color: #fff !important; }
+  .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 50; display: grid; gap: 8px; justify-items: end; }
+  body.phone .toasts { left: 14px; right: 14px; justify-items: stretch; }
+  .toast { background: var(--text); color: var(--bg); padding: 11px 16px; border-radius: 11px; font-weight: 550; box-shadow: 0 8px 24px rgba(0,0,0,.2);
+    display: flex; gap: 8px; align-items: center; animation: up .2s ease-out; max-width: 420px; }
+  @keyframes up { from { transform: translateY(8px); opacity: 0; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m0 0-5-5m5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+</svg>
+
+<header class="topbar">
+  <img src="/icon.png" alt=""><h1>WiFi Transfer</h1><span class="spacer"></span>
+  <span class="status" id="status" hidden><span class="led"></span><span id="statusText"></span></span>
+  <button id="quit" hidden title="Stop WiFi Transfer">Quit</button>
+</header>
+<div class="banner" id="offline">Can't reach the PC. Make sure WiFi Transfer is still open and you're on the same Wi-Fi.</div>
+
+<div id="login" class="card" hidden>
+  <img src="/icon.png" alt="">
+  <h2 style="margin:10px 0 4px; font-size:19px">Connect to your PC</h2>
+  <div class="muted">Enter the 6-digit PIN shown in WiFi Transfer on your PC.</div>
+  <form id="loginForm"><input id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="PIN"></form>
+  <div class="err" id="loginErr"></div>
+  <button class="primary big full" form="loginForm">Connect</button>
+</div>
+
+<main id="app" hidden>
+  <!-- PC only: how to connect -->
+  <aside class="card" id="connect" hidden>
+    <h2>Connect your phone</h2>
+    <div id="hasNet">
+      <div class="qrwrap"><img class="qr" id="qr" alt="QR code. Scan it with your phone camera."></div>
+      <ol class="steps small">
+        <li><span>Connect your phone to the <b>same Wi-Fi</b> as this PC.</span></li>
+        <li><span>Open the <b>camera</b> and point it at this code. Tap the link that appears.</span></li>
+        <li><span>Send and receive files. No app needed on the phone.</span></li>
+      </ol>
+      <div class="kv">
+        <div>
+          <label>Or type this in the phone's browser</label>
+          <div class="row"><span class="addr mono grow" id="addr"></span>
+            <button class="icon-btn" id="copyAddr" title="Copy address"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <select id="addrPick" hidden aria-label="Network"></select>
+        </div>
+        <div><label>PIN</label><div class="pin mono" id="pin"></div></div>
+      </div>
+    </div>
+    <div class="nonet" id="noNet" hidden>
+      <svg class="i" style="width:36px;height:36px;color:var(--muted)"><use href="#i-wifi"/></svg>
+      <h2 style="margin:8px 0 4px">Not connected to Wi-Fi</h2>
+      <div class="muted small">Connect this PC to a Wi-Fi or home network. This screen updates by itself.</div>
+    </div>
+    <details class="help">
+      <summary>Phone can't connect?</summary>
+      <ul>
+        <li>Check that both devices are on the same Wi-Fi (not a guest network).</li>
+        <li>In Windows Settings &rarr; Network, set this network to <b>Private</b>.</li>
+        <li>If Windows Firewall asked about WiFi Transfer, choose <b>Allow</b>.</li>
+        <li>Mobile data / VPN on the phone can block local connections; turn them off.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <div style="display:grid; gap:18px; min-width:0">
+    <section class="card">
+      <div class="drop" id="drop">
+        <span class="badge"><svg class="i"><use href="#i-upload"/></svg></span>
+        <div class="title" id="dropTitle">Send files</div>
+        <div class="muted hint" id="dropHint"></div>
+        <label class="btn primary big" id="pickBtn" tabindex="0">
+          <input type="file" id="picker" multiple hidden>
+          <svg class="i"><use href="#i-upload"/></svg><span id="pickLabel">Choose files</span>
+        </label>
+      </div>
+      <div class="progress" id="progress">
+        <div class="row"><span id="progName" class="fname grow"></span><span id="progPct" class="meta"></span></div>
+        <div class="bar"><i id="progBar"></i></div>
+        <div class="row"><span id="progSpeed" class="meta grow"></span><button id="cancel">Cancel</button></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="listhead">
+        <h2 id="listTitle">Files</h2><span class="count" id="count">0</span><span class="spacer"></span>
+        <a class="btn" id="zipAll" hidden><svg class="i"><use href="#i-download"/></svg>Download all</a>
+      </div>
+      <ul class="files" id="files"></ul>
+      <div class="folderbar" id="folderbar" hidden>
+        <svg class="i" style="color:var(--muted)"><use href="#i-folder"/></svg>
+        <div class="path">Saved in <b id="folder"></b></div>
+        <button id="openFolder"><svg class="i"><use href="#i-folder"/></svg>Open folder</button>
+        <button id="changeFolder" hidden>Change&hellip;</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="dropcover" id="dropcover"><div><svg class="i" style="width:34px;height:34px;color:var(--accent)"><use href="#i-upload"/></svg><br>Drop to send to your phone</div></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="box"><h3 id="mTitle"></h3><p id="mText"></p>
+    <div class="row"><button id="mNo">Cancel</button><button id="mYes" class="danger-btn"></button></div></div>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const icon = (n) => `<svg class="i"><use href="#i-${n}"/></svg>`;
+let isHost = false, info = {}, known = null, mine = new Set(), currentXhr = null, fails = 0, lastKey = "";
+
+function toast(msg, ok) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.innerHTML = (ok ? icon("check") : "") + "<span></span>";
+  t.querySelector("span").textContent = msg;
+  $("toasts").appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+function ask(title, text, yes) {
+  return new Promise((res) => {
+    $("mTitle").textContent = title; $("mText").textContent = text; $("mYes").textContent = yes;
+    $("modal").classList.add("show"); $("mYes").focus();
+    const done = (v) => { $("modal").classList.remove("show"); $("mYes").onclick = $("mNo").onclick = null; res(v); };
+    $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false);
+    $("modal").onclick = (e) => { if (e.target === $("modal")) done(false); };
+  });
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").classList.contains("show")) $("mNo").click(); });
+
+function fmtSize(b) {
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + " " + u[i];
+}
+function fmtTime(ms) {
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return "Today " + t;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday " + t;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+const isImg = (n) => /\.(jpe?g|png|gif|webp|bmp|avif)$/i.test(n);
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (r.status === 401) { showLogin(); throw new Error("auth"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const post = (path) => api(path, { method: "POST" });
+
+// ---------- login (phone) ----------
+function showLogin() { $("app").hidden = true; $("login").hidden = false; setTimeout(() => $("pinInput").focus(), 50); }
+$("pinInput").addEventListener("input", (e) => {
+  e.target.value = e.target.value.replace(/\D/g, "");
+  if (e.target.value.length === 6) $("loginForm").requestSubmit();
+});
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault(); $("loginErr").textContent = "";
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ pin: $("pinInput").value }) });
+    $("login").hidden = true; start();
+  } catch (err) { $("loginErr").textContent = err.message === "auth" ? "Wrong PIN" : err.message; $("pinInput").select(); }
+};
+
+// ---------- start ----------
+async function start() {
+  info = await api("/api/info");
+  isHost = info.host;
+  document.body.classList.add(isHost ? "pc" : "phone");
+  $("app").hidden = false; $("status").hidden = false;
+  if (isHost) {
+    $("app").classList.add("host");
+    $("connect").hidden = false; $("folderbar").hidden = false;
+    $("quit").hidden = !!info.window;
+    $("changeFolder").hidden = !info.canPickFolder;
+    $("dropTitle").textContent = "Send files to your phone";
+    $("dropHint").textContent = "Drag and drop files anywhere in this window, or choose them.";
+    $("listTitle").textContent = "Shared files";
+    renderHost();
+    setInterval(async () => { try { info = await api("/api/info"); renderHost(); } catch {} }, 2000);
+  } else {
+    $("dropTitle").textContent = "Send to PC";
+    $("dropHint").textContent = "Photos, videos, documents - anything.";
+    $("pickLabel").textContent = "Choose files to send";
+    $("listTitle").textContent = "Files on PC";
+    setStatus("on", "Connected to PC");
+  }
+  refresh();
+  setInterval(() => { if (!document.hidden && !currentXhr) refresh(); }, 2000);
+}
+
+function setStatus(cls, text) { $("status").className = "status " + cls; $("statusText").textContent = text; }
+
+let shownUrl = "";
+function renderHost() {
+  const devs = info.devices || [];
+  if (devs.length) setStatus("on", devs.length === 1 ? devs[0].name + " connected" : devs.length + " devices connected");
+  else setStatus("", "Waiting for your phone");
+
+  const urls = info.urls || [];
+  $("hasNet").hidden = !urls.length; $("noNet").hidden = !!urls.length;
+  $("pin").textContent = info.pin;
+  $("folder").textContent = info.folder;
+  if (!urls.length) return;
+  if (!urls.includes(shownUrl)) shownUrl = urls[0];
+  $("addr").textContent = shownUrl.replace(/^http:\/\//, "").replace(/\/$/, "");
+  const qsrc = "/api/qr.png?u=" + encodeURIComponent(shownUrl);
+  if ($("qr").getAttribute("src") !== qsrc) $("qr").src = qsrc;
+  $("addrPick").hidden = urls.length < 2;
+  const opts = urls.map(u => `<option value="${u}">Network ${u.replace(/^http:\/\//, "").replace(/:\d+\/$/, "")}</option>`).join("");
+  if ($("addrPick").dataset.o !== opts) { $("addrPick").innerHTML = opts; $("addrPick").dataset.o = opts; }
+  $("addrPick").value = shownUrl;
+}
+$("addrPick").onchange = (e) => { shownUrl = e.target.value; renderHost(); };
+$("copyAddr").onclick = async () => {
+  try { await navigator.clipboard.writeText(shownUrl); toast("Address copied", true); } catch { toast("Couldn't copy"); }
+};
+
+// ---------- file list ----------
+async function refresh() {
+  let files;
+  try { files = await api("/api/files"); fails = 0; $("offline").style.display = "none"; if (!isHost) setStatus("on", "Connected to PC"); }
+  catch (e) {
+    if (e.message !== "auth" && ++fails >= 2 && !isHost) { $("offline").style.display = "block"; setStatus("off", "Disconnected"); }
+    return;
+  }
+  const key = JSON.stringify(files);
+  if (key === lastKey) return;
+  lastKey = key;
+
+  const names = new Set(files.map(f => f.name));
+  const fresh = known ? files.filter(f => !known.has(f.name) && !mine.has(f.name)) : [];
+  if (fresh.length) {
+    toast(fresh.length === 1 ? (isHost ? "Received " : "New on PC: ") + fresh[0].name : `${fresh.length} new files ${isHost ? "received" : "on PC"}`, true);
+  }
+  const freshSet = new Set(fresh.map(f => f.name));
+  known = names;
+
+  $("count").textContent = files.length;
+  $("zipAll").hidden = isHost || files.length < 2;
+  $("zipAll").href = "/api/zip";
+  const ul = $("files");
+  if (!files.length) {
+    ul.innerHTML = `<li class="empty" style="display:block">${icon("inbox")}<div>No files yet</div><div class="small">${isHost
+      ? "Files sent from your phone show up here. Files you add here can be downloaded on the phone."
+      : "Send something above, or add files on the PC."}</div></li>`;
+    return;
+  }
+  ul.innerHTML = "";
+  for (const f of files) {
+    const enc = encodeURIComponent(f.name);
+    const li = document.createElement("li");
+    if (freshSet.has(f.name)) li.className = "new";
+    const ext = (f.name.includes(".") ? f.name.split(".").pop() : "file").slice(0, 4);
+    li.innerHTML = `
+      <div class="thumb">${isImg(f.name) ? `<img loading="lazy" src="/dl/${enc}?inline=1&v=${f.modified}" alt="">` : ext}</div>
+      <div class="grow"><div class="fname"></div><div class="meta">${fmtSize(f.size)} · ${fmtTime(f.modified)}</div></div>
+      <div class="actions">${isHost
+        ? `<button data-a="open" title="Open">${icon("open")}<span class="label">Open</span></button>
+           <button class="icon-btn" data-a="reveal" title="Show in folder">${icon("folder")}</button>`
+        : `<a class="btn" href="/dl/${enc}" download title="Download">${icon("download")}<span class="label">Save</span></a>`}
+        <button class="icon-btn del" data-a="del" title="Delete">${icon("trash")}</button></div>`;
+    li.querySelector(".fname").textContent = f.name;
+    li.querySelectorAll("[data-a]").forEach(b => b.onclick = async () => {
+      const a = b.dataset.a;
+      try {
+        if (a === "open") await post("/api/open/" + enc);
+        if (a === "reveal") await post("/api/reveal/" + enc);
+        if (a === "del") {
+          if (!await ask("Delete this file?", `"${f.name}" will be deleted from the PC.`, "Delete")) return;
+          await api("/api/files/" + enc, { method: "DELETE" }); lastKey = ""; refresh(); toast("Deleted");
+        }
+      } catch (e) { toast(e.message); }
+    });
+    ul.appendChild(li);
+  }
+}
+
+// ---------- sending ----------
+function uploadOne(file, idx, total) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest(); currentXhr = xhr;
+    const fd = new FormData(); fd.append("file", file, file.name);
+    const t0 = performance.now();
+    $("progName").textContent = (total > 1 ? `${idx + 1} of ${total}: ` : "Sending ") + file.name;
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const pct = (e.loaded / e.total) * 100;
+      $("progBar").style.width = pct + "%";
+      $("progPct").textContent = pct.toFixed(0) + "%";
+      const secs = (performance.now() - t0) / 1000;
+      if (secs > 0.5) {
+        const rate = e.loaded / secs, left = (e.total - e.loaded) / rate;
+        $("progSpeed").textContent = `${fmtSize(rate)}/s · ${fmtSize(e.loaded)} of ${fmtSize(e.total)}` + (left > 3 ? ` · about ${left > 90 ? Math.round(left / 60) + " min" : Math.round(left) + " s"} left` : "");
+      }
+    };
+    xhr.onload = () => {
+      let d = {}; try { d = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 200) { (d.saved || []).forEach(n => mine.add(n)); resolve(); }
+      else if (xhr.status === 401) { showLogin(); reject(new Error("Please enter the PIN again")); }
+      else reject(new Error(d.error || "Sending failed"));
+    };
+    xhr.onerror = () => reject(new Error("Connection lost. Are both devices still on the same Wi-Fi?"));
+    xhr.onabort = () => reject(new Error("cancelled"));
+    xhr.open("POST", "/api/upload"); xhr.send(fd);
+  });
+}
+
+async function sendFiles(list) {
+  const files = [...list]; if (!files.length) return;
+  if (currentXhr) { toast("Please wait for the current transfer to finish"); return; }
+  $("progress").style.display = "block"; $("drop").style.opacity = .55; $("drop").style.pointerEvents = "none";
+  let sent = 0;
+  try {
+    for (let i = 0; i < files.length; i++) { $("progBar").style.width = "0"; $("progSpeed").textContent = ""; await uploadOne(files[i], i, files.length); sent++; }
+    toast(sent === 1 ? "Sent " + files[0].name : `Sent ${sent} files`, true);
+  } catch (e) {
+    toast(e.message === "cancelled" ? `Cancelled${sent ? ` (${sent} sent)` : ""}` : e.message);
+  } finally {
+    currentXhr = null; $("progress").style.display = "none"; $("drop").style.opacity = 1; $("drop").style.pointerEvents = "";
+    $("picker").value = ""; lastKey = ""; refresh();
+  }
+}
+
+$("picker").onchange = (e) => sendFiles(e.target.files);
+$("pickBtn").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("picker").click(); } };
+$("cancel").onclick = () => currentXhr && currentXhr.abort();
+
+// Drag and drop anywhere in the window.
+let dragDepth = 0;
+const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+document.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $("dropcover").classList.add("show"); });
+document.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("dropcover").classList.remove("show"); } });
+document.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; $("dropcover").classList.remove("show"); if (e.dataTransfer.files.length) sendFiles(e.dataTransfer.files); });
+
+// ---------- PC controls ----------
+$("openFolder").onclick = () => post("/api/open-folder").catch(e => toast(e.message));
+$("changeFolder").onclick = async () => {
+  try {
+    const r = await post("/api/change-folder");
+    if (r.changed) { info.folder = r.folder; $("folder").textContent = r.folder; known = null; lastKey = ""; refresh(); toast("Now saving to " + r.folder, true); }
+  } catch (e) { toast(e.message); }
+};
+$("quit").onclick = async () => {
+  if (!await ask("Stop WiFi Transfer?", "Your phone will be disconnected until you open it again.", "Stop")) return;
+  await post("/api/quit").catch(() => {});
+  document.body.innerHTML = '<div class="card" style="max-width:420px;margin:15vh auto;text-align:center"><h2>WiFi Transfer is stopped</h2><p class="muted">Open it again from the Start menu to reconnect.</p></div>';
+};
+
+start().catch(() => {});
+</script>
+</body>
+</html>
