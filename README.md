@@ -6,7 +6,7 @@ Nothing is installed on the phone: it scans a QR code and uses its web browser.
 
 ## Install on Windows
 
-Run **`dist/WiFiTransfer-Setup-1.1.0.exe`** on the PC.
+Run **`dist/WiFiTransfer-Setup-1.2.0.exe`** on the PC.
 
 - Because the installer isn't code-signed, Windows SmartScreen may say "Windows protected your PC".
   Click **More info → Run anyway**.
@@ -19,7 +19,7 @@ If it's missing, the app opens in your web browser instead.
 
 ## Install on a Mac
 
-Open **`dist/WiFiTransfer-1.1.0.dmg`** and drag **WiFi Transfer** onto **Applications**.
+Open **`dist/WiFiTransfer-1.2.0.dmg`** and drag **WiFi Transfer** onto **Applications**.
 Runs on macOS 13 (Ventura) or later, on both Apple Silicon and Intel Macs.
 
 - The app isn't notarized by Apple. On the Mac that built it, it opens normally. On another Mac,
@@ -78,7 +78,7 @@ On a Mac with Xcode command line tools and Go:
 ./build-mac.sh
 ```
 
-Outputs `dist/mac/WiFi Transfer.app` and `dist/WiFiTransfer-1.1.0.dmg`. To sign and notarize for distribution
+Outputs `dist/mac/WiFi Transfer.app` and `dist/WiFiTransfer-1.2.0.dmg`. To sign and notarize for distribution
 (needs a paid Apple Developer ID), set `SIGN_ID` to your "Developer ID Application" identity and
 `NOTARY_PROFILE` to a `notarytool` keychain profile before running it.
 
@@ -90,7 +90,7 @@ Needs Go 1.22+, `go-winres` (`go install github.com/tc-hib/go-winres@latest`), a
 ./build.sh
 ```
 
-Outputs `dist/WiFiTransfer.exe` (portable app), `dist/WiFiTransfer-Setup-1.1.0.exe` (installer)
+Outputs `dist/WiFiTransfer.exe` (portable app), `dist/WiFiTransfer-Setup-1.2.0.exe` (installer)
 and `dist/com.wifitransfer.tv_1.0.0_all.ipk` (LG TV app; needs Node.js).
 
 | Path | What it is |

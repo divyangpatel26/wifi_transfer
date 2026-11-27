@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,7 +35,7 @@ import (
 
 const (
 	appName      = "WiFi Transfer"
-	appVersion   = "1.1.0"
+	appVersion   = "1.2.0"
 	appSignature = "wifitransfer-v1"
 )
 
@@ -116,6 +117,7 @@ func main() {
 	dir := flag.String("dir", startDir, "shared folder for sent and received files")
 	port := flag.Int("port", 8765, "port to listen on")
 	browser := flag.Bool("browser", false, "use the web browser instead of the app window")
+	headless := flag.Bool("headless", false, "run only the server: no window, no browser")
 	flag.Parse()
 
 	// Already running? Bring that window forward instead of starting twice.
@@ -161,6 +163,9 @@ func main() {
 		log.Printf("Phone URL: %s  PIN: %s", u, a.pin)
 	}
 
+	if *headless {
+		select {}
+	}
 	if *browser {
 		openURL(local)
 		select {}
@@ -181,6 +186,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/files/{name}", a.auth(a.handleDelete))
 	mux.HandleFunc("GET /dl/{name}", a.auth(a.handleDownload))
 	mux.HandleFunc("GET /api/zip", a.auth(a.handleZip))
+	mux.HandleFunc("GET /api/transfers", a.auth(a.handleTransfers))
 	a.tvRoutes(mux)
 	// PC-only controls
 	mux.HandleFunc("GET /api/qr.png", a.hostOnly(a.handleQR))
@@ -483,8 +489,24 @@ func (a *app) handleUpload(w http.ResponseWriter, r *http.Request) {
 			part.Close()
 			continue
 		}
-		name, err := a.saveStream(part.FileName(), part)
+		var src io.Reader = part
+		var t *transfer
+		if !isLoopback(r) { // the PC's own page shows its uploads already
+			size := r.ContentLength // includes a little multipart overhead
+			if n, err := strconv.ParseInt(r.Header.Get("X-File-Size"), 10, 64); err == nil && n > 0 {
+				size = n
+			}
+			t = transfersNow.start(safeName(part.FileName()), "in", a.deviceLabel(r), remoteIP(r), size)
+			src = countingReader{part, t}
+		}
+		name, err := a.saveStream(part.FileName(), src)
 		part.Close()
+		if t != nil {
+			if err == nil {
+				transfersNow.rename(t, name) // may differ, e.g. "photo (1).jpg"
+			}
+			transfersNow.finish(t, err == nil)
+		}
 		if err != nil {
 			jsonErr(w, http.StatusInternalServerError, "could not save file: "+err.Error())
 			return
@@ -580,10 +602,15 @@ func (a *app) handleDownload(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	fi, _ := f.Stat()
 	name := filepath.Base(p)
-	if r.URL.Query().Get("inline") == "" {
-		w.Header().Set("Content-Disposition", contentDisposition(name))
+	if r.URL.Query().Get("inline") != "" || r.Method == http.MethodHead {
+		http.ServeContent(w, r, name, fi.ModTime(), f) // thumbnails: not tracked
+		return
 	}
-	http.ServeContent(w, r, name, fi.ModTime(), f) // supports resume (Range)
+	w.Header().Set("Content-Disposition", contentDisposition(name))
+	t := transfersNow.start(name, "out", a.deviceLabel(r), remoteIP(r), fi.Size())
+	cw := &countingWriter{ResponseWriter: w, t: t}
+	http.ServeContent(cw, r, name, fi.ModTime(), f) // supports resume (Range)
+	transfersNow.finish(t, cw.complete())
 }
 
 func contentDisposition(name string) string {
@@ -604,10 +631,27 @@ func (a *app) handleZip(w http.ResponseWriter, r *http.Request) {
 			names = append(names, f.Name)
 		}
 	}
+	zipName := "WiFi Transfer " + time.Now().Format("2006-01-02 1504") + ".zip"
+	var total int64
+	for _, n := range names {
+		if p, ok := a.resolve(n); ok {
+			if fi, err := os.Stat(p); err == nil {
+				total += fi.Size()
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", contentDisposition("WiFi Transfer "+time.Now().Format("2006-01-02 1504")+".zip"))
-	zw := zip.NewWriter(w)
-	defer zw.Close()
+	w.Header().Set("Content-Disposition", contentDisposition(zipName))
+	t := transfersNow.start(zipName, "out", a.deviceLabel(r), remoteIP(r), total)
+	cw := &countingWriter{ResponseWriter: w, t: t}
+	zw := zip.NewWriter(cw)
+	failed := false
+	defer func() {
+		if zw.Close() != nil {
+			failed = true
+		}
+		transfersNow.finish(t, !failed)
+	}()
 	for _, n := range names {
 		p, ok := a.resolve(n)
 		if !ok {
@@ -622,9 +666,16 @@ func (a *app) handleZip(w http.ResponseWriter, r *http.Request) {
 		hdr.Name = n
 		hdr.Method = zip.Store // media is already compressed; storing is much faster
 		if zf, err := zw.CreateHeader(hdr); err == nil {
-			io.Copy(zf, f)
+			if _, err := io.Copy(zf, f); err != nil {
+				failed = true
+			}
+		} else {
+			failed = true
 		}
 		f.Close()
+		if failed {
+			return
+		}
 	}
 }
 

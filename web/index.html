@@ -86,6 +86,17 @@
   .drop .hint { margin-bottom: 16px; }
   .drop .badge { width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); display: inline-grid; place-items: center; }
   .drop .badge svg { width: 26px; height: 26px; }
+  .xfer { padding: 10px 0; }
+  .xfer + .xfer { border-top: 1px solid var(--line); }
+  .xfer .dirico { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .xfer .bar { margin: 8px 0 4px; }
+  .xfer.done .bar > i { background: var(--ok); }
+  .xfer.failed .bar > i { background: var(--danger); }
+  .xfer.failed .state { color: var(--danger); }
+  .xfer.done .state { color: var(--ok); }
+  .xfer .state { font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+  .bar.indet > i { width: 30% !important; animation: indet 1.2s ease-in-out infinite; }
+  @keyframes indet { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
   .progress { margin-top: 14px; display: none; padding: 14px; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); }
   .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 8px 0; }
   .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
@@ -237,6 +248,11 @@
       </div>
     </section>
 
+    <section class="card" id="xferCard" hidden>
+      <div class="listhead"><h2 id="xferTitle">Transfers</h2></div>
+      <div id="xfers"></div>
+    </section>
+
     <section class="card">
       <div class="listhead">
         <h2 id="listTitle">Files</h2><span class="count" id="count">0</span><span class="spacer"></span>
@@ -350,6 +366,9 @@ async function start() {
   }
   refresh();
   setInterval(() => { if (!document.hidden && !currentXhr) refresh(); }, 2000);
+  $("xferTitle").textContent = isHost ? "Transfers" : "Downloads";
+  pollTransfers();
+  setInterval(() => { if (!document.hidden) pollTransfers(); }, 1000);
 }
 
 function setStatus(cls, text) { $("status").className = "status " + cls; $("statusText").textContent = text; }
@@ -458,6 +477,57 @@ async function refresh() {
   }
 }
 
+// ---------- live transfers (both directions) ----------
+function fmtLeft(s) {
+  if (s < 0) return "";
+  if (s < 5) return "a few seconds left";
+  if (s < 90) return "about " + Math.round(s) + " s left";
+  if (s < 5400) return "about " + Math.round(s / 60) + " min left";
+  return "about " + (s / 3600).toFixed(1) + " h left";
+}
+let lastXferKey = "", hadActiveIn = false;
+async function pollTransfers() {
+  let list;
+  try { list = await api("/api/transfers"); } catch { return; }
+  // The PC sees everything; a phone sees only what it is downloading (its own
+  // uploads already have the bar in the "Send" box).
+  if (!isHost) list = list.filter(t => t.mine && t.dir === "out");
+  const activeIn = list.some(t => t.dir === "in" && t.state === "active");
+  if (hadActiveIn && !activeIn) { lastKey = ""; refresh(); } // show the new file right away
+  hadActiveIn = activeIn;
+  const key = JSON.stringify(list);
+  if (key === lastXferKey) return;
+  lastXferKey = key;
+  $("xferCard").hidden = list.length === 0;
+  const box = $("xfers");
+  box.innerHTML = "";
+  for (const t of list) {
+    const pct = t.size > 0 ? Math.min(100, t.done / t.size * 100) : 0;
+    const div = document.createElement("div");
+    div.className = "xfer " + t.state;
+    let who, state;
+    if (isHost) who = t.dir === "in" ? "Receiving from " + t.device : "Sending to " + t.device;
+    else who = t.state === "active" ? "Downloading from the computer" : "From the computer";
+    if (t.state === "done") state = t.dir === "in" ? "Received \u2713" : (isHost ? "Sent \u2713" : "Downloaded \u2713");
+    else if (t.state === "failed") state = "Stopped before finishing";
+    else state = (t.size > 0 ? pct.toFixed(0) + "%" : fmtSize(t.done));
+    const detail = t.state === "active"
+      ? [t.size > 0 ? fmtSize(t.done) + " of " + fmtSize(t.size) : "", t.rate > 0 ? fmtSize(t.rate) + "/s" : "", fmtLeft(t.eta)].filter(Boolean).join(" \u00b7 ")
+      : fmtSize(t.size);
+    // Arrow from the viewer's side: down = arriving here, up = leaving.
+    const arriving = isHost ? t.dir === "in" : t.dir === "out";
+    div.innerHTML = `<div class="row"><span class="dirico">${icon(arriving ? "download" : "upload")}</span>
+      <div class="grow"><div class="fname"></div><div class="meta who"></div></div><span class="state"></span></div>
+      <div class="bar${t.state === "active" && !(t.size > 0) ? " indet" : ""}"><i style="width:${t.state === "done" ? 100 : pct}%"></i></div>
+      <div class="meta detail"></div>`;
+    div.querySelector(".fname").textContent = t.name;
+    div.querySelector(".who").textContent = who;
+    div.querySelector(".state").textContent = state;
+    div.querySelector(".detail").textContent = detail;
+    box.appendChild(div);
+  }
+}
+
 // ---------- sending ----------
 function uploadOne(file, idx, total) {
   return new Promise((resolve, reject) => {
@@ -484,7 +554,9 @@ function uploadOne(file, idx, total) {
     };
     xhr.onerror = () => reject(new Error("Connection lost. Are both devices still on the same Wi-Fi?"));
     xhr.onabort = () => reject(new Error("cancelled"));
-    xhr.open("POST", "/api/upload"); xhr.send(fd);
+    xhr.open("POST", "/api/upload");
+    xhr.setRequestHeader("X-File-Size", String(file.size)); // lets the computer show an exact progress bar
+    xhr.send(fd);
   });
 }
 

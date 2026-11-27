@@ -210,19 +210,75 @@ var tvPageTmpl = template.Must(template.New("tv").Parse(`<!doctype html>
  a.btn{display:inline-block;background:#2dd4bf;color:#052824;text-decoration:none;font-weight:bold;padding:18px 34px;border-radius:14px;white-space:nowrap;border:4px solid transparent}
  a.btn:focus,a.btn:hover{border-color:#fff;outline:none;background:#5eead4}
  a.btn.alt{background:#26312f;color:#e8efed}
- .done{color:#4ade80;font-weight:bold;margin-left:18px;display:none}
+ .st{font-weight:bold;margin-left:22px;min-width:190px;text-align:right;white-space:nowrap;color:#9fb0ac;font-size:24px}
+ .st.ok{color:#4ade80}.st.bad{color:#f97066}
+ .pbar{height:10px;background:#26312f;border-radius:10px;overflow:hidden;margin-top:12px;display:none}
+ .pbar i{display:block;height:100%;width:0;background:#2dd4bf;-webkit-transition:width .4s;transition:width .4s}
+ .pbar.ok i{background:#4ade80}.pbar.bad i{background:#f97066}
+ .pt{color:#9fb0ac;font-weight:normal;font-size:21px;margin-top:6px;display:none}
+ .zipst{margin:0 0 26px}
  .err{background:#3a1714;color:#f97066;padding:28px;border-radius:18px}
 </style></head><body><div class="wrap">
 {{if .Error}}<h1>WiFi Transfer</h1><div class="err">{{.Error}}</div>{{else}}
 <h1>Save to USB drive</h1>
 <p class="hint">Plug your pen drive into the TV first. Select <b>Save</b> for each file; the TV browser saves it to the pen drive.<br>
 When you're done, press <b>Back</b> to return to WiFi Transfer.</p>
-{{if gt (len .Files) 1}}<p><a class="btn alt" href="{{.ZipURL}}">Save all {{len .Files}} files as one ZIP</a></p>{{end}}
-{{range .Files}}<div class="file"><div class="name">{{.Name}}<div class="size">{{.Size}}</div></div>
-<a class="btn" href="{{.URL}}" onclick="var d=this.nextSibling;setTimeout(function(){d.style.display='inline'},400)">Save</a><span class="done">Started &#10003;</span></div>
+{{if gt (len .Files) 1}}<div class="file zipst" data-zip="1"><div class="name">All {{len .Files}} files as one ZIP<div class="pbar"><i></i></div><div class="pt"></div></div>
+<a class="btn alt" href="{{.ZipURL}}" onclick="started(this)">Save ZIP</a><span class="st"></span></div>{{end}}
+{{range .Files}}<div class="file" data-name="{{.Name}}"><div class="name">{{.Name}}<div class="size">{{.Size}}</div><div class="pbar"><i></i></div><div class="pt"></div></div>
+<a class="btn" href="{{.URL}}" onclick="started(this)">Save</a><span class="st"></span></div>
 {{end}}{{end}}
 </div>
-<script>var b=document.querySelector('a.btn');if(b)b.focus();</script>
+<script>
+// Live progress for each file being saved (plain ES5 for older TV browsers).
+var rows = document.querySelectorAll('.file'), waiting = {}, stale = {}, seen = {};
+var tok = /[?&]t=([^&]+)/.exec(location.search); tok = tok ? tok[1] : '';
+function fmt(b) { var u = ['B', 'KB', 'MB', 'GB'], i = 0; while (b >= 1024 && i < 3) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 1 : 0) : b) + ' ' + u[i]; }
+function left(s) { return s < 0 ? '' : s < 5 ? 'a few seconds left' : s < 90 ? 'about ' + Math.round(s) + ' s left' : 'about ' + Math.round(s / 60) + ' min left'; }
+function key(r) { return r.getAttribute('data-zip') ? '#zip' : r.getAttribute('data-name'); }
+function started(a) {
+  var r = a.parentNode, k = key(r);
+  waiting[k] = true;
+  stale[k] = seen[k] || {}; // transfers already listed belong to an earlier Save
+  var st = r.querySelector('.st'); st.className = 'st'; st.textContent = 'Starting\u2026';
+}
+function show(r, t) {
+  var k = key(r), st = r.querySelector('.st'), bar = r.querySelector('.pbar'), pt = r.querySelector('.pt');
+  var pct = t.size > 0 ? Math.min(100, Math.round(t.done / t.size * 100)) : 0;
+  bar.style.display = 'block'; pt.style.display = 'block';
+  if (t.state === 'done') pct = 100;
+  bar.className = 'pbar' + (t.state === 'done' ? ' ok' : t.state === 'failed' ? ' bad' : '');
+  bar.firstChild.style.width = pct + '%';
+  st.className = 'st' + (t.state === 'done' ? ' ok' : t.state === 'failed' ? ' bad' : '');
+  st.textContent = t.state === 'done' ? 'Saved \u2713' : t.state === 'failed' ? 'Stopped' : pct + '%';
+  pt.textContent = t.state === 'active'
+    ? fmt(t.done) + ' of ' + fmt(t.size) + (t.rate > 0 ? ' \u00b7 ' + fmt(t.rate) + '/s' : '') + (t.eta >= 0 ? ' \u00b7 ' + left(t.eta) : '')
+    : t.state === 'done' ? 'Saved to the USB drive' : 'The download stopped before finishing. Select Save to try again.';
+}
+function poll() {
+  var x = new XMLHttpRequest();
+  x.open('GET', '/api/transfers?t=' + tok, true);
+  x.timeout = 4000;
+  x.onload = function () {
+    var list; try { list = JSON.parse(x.responseText); } catch (e) { return; }
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i], k = key(r), t = null, ids = {};
+      for (var j = 0; j < list.length; j++) {
+        var c = list[j];
+        if (!c.mine || c.dir !== 'out') continue;
+        if (k === '#zip' ? !/\.zip$/.test(c.name) : c.name !== k) continue;
+        ids[c.id] = true;
+        if (!(stale[k] && stale[k][c.id])) t = c; // list is oldest first: keep the newest
+      }
+      seen[k] = ids;
+      if (t) { show(r, t); if (t.state !== 'active') waiting[k] = false; }
+    }
+  };
+  x.send();
+}
+setInterval(poll, 1000);
+var b = document.querySelector('a.btn'); if (b) b.focus();
+</script>
 </body></html>`))
 
 func humanSize(b int64) string {
