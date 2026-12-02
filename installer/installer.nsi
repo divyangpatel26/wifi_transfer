@@ -73,6 +73,7 @@ Section "${APPNAME} (required)" SecMain
   File "../assets/icon.ico"
 
   ; Let phones on private (home/work) networks reach the app without a firewall pop-up.
+  ; The rule is per program, so it also covers computer pairing (TCP 8766) and mDNS discovery (UDP 5353).
   nsExec::Exec 'netsh advfirewall firewall delete rule name="${FWRULE}"'
   nsExec::Exec 'netsh advfirewall firewall add rule name="${FWRULE}" dir=in action=allow program="$INSTDIR\${EXENAME}" enable=yes profile=private,domain'
 

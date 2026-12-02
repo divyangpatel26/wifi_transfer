@@ -22,12 +22,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -45,11 +47,17 @@ var webFS embed.FS
 // ---------- settings ----------
 
 type config struct {
-	Folder string     `json:"folder"`
-	TVs    []pairedTV `json:"tvs,omitempty"`
+	Folder string       `json:"folder"`
+	TVs    []pairedTV   `json:"tvs,omitempty"`
+	Peers  []pairedPeer `json:"peers,omitempty"` // paired computers (public identities only)
 }
 
+var profileDir string
+
 func configPath() string {
+	if profileDir != "" {
+		return filepath.Join(profileDir, "config.json")
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = "."
@@ -65,8 +73,7 @@ func loadConfig() config {
 	return c
 }
 
-func saveConfig(c config) error {
-	p := configPath()
+func saveConfig(p string, c config) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
@@ -95,11 +102,16 @@ type app struct {
 	devices map[string]*device // by IP
 	saved   string             // folder stored in config (may differ from -dir)
 	tvs     []pairedTV
+	peers   []pairedPeer
+	cfgPath string // settings file
+
+	p2p    *p2p   // computer-to-computer pairing; nil if it couldn't start
+	p2pErr string // why not
 }
 
 // persist writes settings; callers must hold a.mu.
 func (a *app) persist() error {
-	return saveConfig(config{Folder: a.saved, TVs: a.tvs})
+	return saveConfig(a.cfgPath, config{Folder: a.saved, TVs: a.tvs, Peers: a.peers})
 }
 
 func (a *app) folder() string {
@@ -109,6 +121,15 @@ func (a *app) folder() string {
 }
 
 func main() {
+	// -profile DIR keeps settings and the device key in DIR (a file readable
+	// only by you), e.g. to run two separate copies on one computer for testing.
+	for i, arg := range os.Args {
+		if v, ok := strings.CutPrefix(arg, "-profile="); ok {
+			profileDir = v
+		} else if (arg == "-profile" || arg == "--profile") && i+1 < len(os.Args) {
+			profileDir = os.Args[i+1]
+		}
+	}
 	cfg := loadConfig()
 	startDir := cfg.Folder
 	if startDir == "" {
@@ -118,6 +139,7 @@ func main() {
 	port := flag.Int("port", 8765, "port to listen on")
 	browser := flag.Bool("browser", false, "use the web browser instead of the app window")
 	headless := flag.Bool("headless", false, "run only the server: no window, no browser")
+	flag.String("profile", "", "keep settings and the device key in this folder (for testing)")
 	flag.Parse()
 
 	// Already running? Bring that window forward instead of starting twice.
@@ -134,7 +156,8 @@ func main() {
 		fatal("Cannot create the shared folder:\n%s\n\n%v", *dir, err)
 	}
 
-	a := &app{dir: *dir, pin: newPIN(), port: *port, devices: map[string]*device{}, saved: cfg.Folder, tvs: cfg.TVs}
+	a := &app{dir: *dir, pin: newPIN(), port: *port, devices: map[string]*device{}, saved: cfg.Folder, tvs: cfg.TVs,
+		peers: cfg.Peers, cfgPath: configPath()}
 
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", *port))
 	if err != nil {
@@ -144,6 +167,18 @@ func main() {
 			fatal("Cannot start WiFi Transfer:\n%v", err)
 		}
 		a.port = ln.Addr().(*net.TCPAddr).Port
+	}
+
+	// Pairing with other computers: its own mutual-TLS port, next to the phone port.
+	ks := defaultKeyStore()
+	if profileDir != "" {
+		ks = fileKeyStore{path: filepath.Join(profileDir, "device-key.der")}
+	}
+	if p, err := startP2P(a, ks, a.port+1, true); err != nil {
+		log.Printf("Computer pairing unavailable: %v", err)
+		a.p2pErr = err.Error()
+	} else {
+		a.p2p = p
 	}
 
 	srv := &http.Server{
@@ -163,6 +198,11 @@ func main() {
 		log.Printf("Phone URL: %s  PIN: %s", u, a.pin)
 	}
 
+	// Ctrl+C / kill: say goodbye to paired computers first.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	go func() { <-sig; a.shutdown(); os.Exit(0) }()
+
 	if *headless {
 		select {}
 	}
@@ -171,6 +211,7 @@ func main() {
 		select {}
 	}
 	runUI(local) // blocks until the window is closed
+	a.shutdown()
 	os.Exit(0)
 }
 
@@ -188,6 +229,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/zip", a.auth(a.handleZip))
 	mux.HandleFunc("GET /api/transfers", a.auth(a.handleTransfers))
 	a.tvRoutes(mux)
+	a.peerRoutes(mux)
 	// PC-only controls
 	mux.HandleFunc("GET /api/qr.png", a.hostOnly(a.handleQR))
 	mux.HandleFunc("POST /api/open-folder", a.hostOnly(func(w http.ResponseWriter, r *http.Request) {
@@ -205,9 +247,16 @@ func (a *app) routes() http.Handler {
 	}))
 	mux.HandleFunc("POST /api/quit", a.hostOnly(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"ok": true})
-		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
+		go func() { time.Sleep(200 * time.Millisecond); a.shutdown(); os.Exit(0) }()
 	}))
 	return mux
+}
+
+// shutdown tells other computers this one is leaving (mDNS goodbye, session close).
+func (a *app) shutdown() {
+	if a.p2p != nil {
+		a.p2p.close()
+	}
 }
 
 // ---------- auth ----------

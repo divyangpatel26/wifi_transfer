@@ -156,6 +156,29 @@
     display: flex; gap: 8px; align-items: center; animation: up .2s ease-out; max-width: 420px; }
   @keyframes up { from { transform: translateY(8px); opacity: 0; } }
   [hidden] { display: none !important; }
+
+  /* ---------- computers (pairing) ---------- */
+  ul.devs { list-style: none; margin: 6px 0 0; padding: 0; }
+  ul.devs li { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+  ul.devs li + li { border-top: 1px solid var(--line); }
+  .osico { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--sunk); border: 1px solid var(--line); color: var(--muted); flex: none; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .pill.connected { color: var(--ok); }
+  .pill.paired { color: var(--accent); }
+  .pill.waiting, .pill.wants { color: var(--warn); }
+  .pill.offline::before { background: transparent; border: 1.5px solid currentColor; }
+  ul.devs button { padding: 6px 10px; font-size: 13px; }
+  .devnote { padding: 18px 4px 6px; text-align: center; color: var(--muted); font-size: 13px; }
+  .devnote b { display: block; color: var(--text); font-size: 14px; margin-bottom: 2px; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); display: inline-block; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .code { font: 700 34px/1.1 "Cascadia Mono", Consolas, ui-monospace, monospace; letter-spacing: .12em; text-align: center; padding: 14px; margin: 4px 0 14px;
+    border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+  .modal .who { font-size: 13px; color: var(--muted); margin: -2px 0 12px; }
+  .target { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .target label { font-weight: 600; white-space: nowrap; }
+  .target select { margin: 0; }
 </style>
 </head>
 <body>
@@ -169,6 +192,9 @@
   <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z"/></symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r=".8" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4"/></symbol>
 </svg>
 
 <header class="topbar">
@@ -232,6 +258,10 @@
 
   <div style="display:grid; gap:18px; min-width:0">
     <section class="card">
+      <div class="target" id="targetRow" hidden>
+        <label for="target">Send to</label>
+        <select id="target"></select>
+      </div>
       <div class="drop" id="drop">
         <span class="badge"><svg class="i"><use href="#i-upload"/></svg></span>
         <div class="title" id="dropTitle">Send files</div>
@@ -246,6 +276,18 @@
         <div class="bar"><i id="progBar"></i></div>
         <div class="row"><span id="progSpeed" class="meta grow"></span><button id="cancel">Cancel</button></div>
       </div>
+    </section>
+
+    <!-- PC only: other computers running WiFi Transfer -->
+    <section class="card" id="devCard" hidden>
+      <div class="listhead">
+        <h2>Computers</h2><span class="spacer"></span>
+        <button id="devRefresh" title="Search the network again"><svg class="i"><use href="#i-refresh"/></svg>Refresh</button>
+      </div>
+      <div class="small muted">Pair with another Mac or PC running WiFi Transfer on this network to send files to it.</div>
+      <ul class="devs" id="devList"></ul>
+      <div class="devnote" id="devNote"></div>
+      <div class="small muted" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">This computer: <b id="selfName"></b> <span class="mono" id="selfId"></span></div>
     </section>
 
     <section class="card" id="xferCard" hidden>
@@ -273,6 +315,11 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true">
   <div class="box"><h3 id="mTitle"></h3><p id="mText"></p>
     <div class="row"><button id="mNo">Cancel</button><button id="mYes" class="danger-btn"></button></div></div>
+</div>
+<div class="modal" id="pairModal" role="dialog" aria-modal="true" aria-labelledby="pTitle">
+  <div class="box"><h3 id="pTitle"></h3><div class="who" id="pWho"></div><p id="pText"></p>
+    <div class="code mono" id="pCode" hidden></div>
+    <div class="row" id="pBtns"></div></div>
 </div>
 <div class="toasts" id="toasts"></div>
 
@@ -346,6 +393,7 @@ async function start() {
   if (isHost) {
     $("app").classList.add("host");
     $("connect").hidden = false; $("folderbar").hidden = false;
+    $("devCard").hidden = false; $("targetRow").hidden = false;
     $("quit").hidden = !!info.window;
     $("changeFolder").hidden = !info.canPickFolder;
     if (info.os === "darwin") {
@@ -357,6 +405,8 @@ async function start() {
     $("listTitle").textContent = "Shared files";
     renderHost();
     setInterval(async () => { try { info = await api("/api/info"); renderHost(); } catch {} }, 2000);
+    pollPeers();
+    setInterval(pollPeers, 1200);
   } else {
     $("dropTitle").textContent = "Send to PC";
     $("dropHint").textContent = "Photos, videos, documents - anything.";
@@ -554,7 +604,7 @@ function uploadOne(file, idx, total) {
     };
     xhr.onerror = () => reject(new Error("Connection lost. Are both devices still on the same Wi-Fi?"));
     xhr.onabort = () => reject(new Error("cancelled"));
-    xhr.open("POST", "/api/upload");
+    xhr.open("POST", target ? `/api/peers/${target}/send` : "/api/upload");
     xhr.setRequestHeader("X-File-Size", String(file.size)); // lets the computer show an exact progress bar
     xhr.send(fd);
   });
@@ -563,11 +613,13 @@ function uploadOne(file, idx, total) {
 async function sendFiles(list) {
   const files = [...list]; if (!files.length) return;
   if (currentXhr) { toast("Please wait for the current transfer to finish"); return; }
+  if (target && !(peers.devices || []).some(d => d.id === target && d.connected)) { toast("That computer isn't connected. Connect to it under Computers."); return; }
   $("progress").style.display = "block"; $("drop").style.opacity = .55; $("drop").style.pointerEvents = "none";
   let sent = 0;
   try {
     for (let i = 0; i < files.length; i++) { $("progBar").style.width = "0"; $("progSpeed").textContent = ""; await uploadOne(files[i], i, files.length); sent++; }
-    toast(sent === 1 ? "Sent " + files[0].name : `Sent ${sent} files`, true);
+    const to = target ? " to " + targetName() : "";
+    toast((sent === 1 ? "Sent " + files[0].name : `Sent ${sent} files`) + to, true);
   } catch (e) {
     toast(e.message === "cancelled" ? `Cancelled${sent ? ` (${sent} sent)` : ""}` : e.message);
   } finally {
@@ -601,6 +653,173 @@ $("quit").onclick = async () => {
   await post("/api/quit").catch(() => {});
   document.body.innerHTML = '<div class="card" style="max-width:420px;margin:15vh auto;text-align:center"><h2>WiFi Transfer is stopped</h2><p class="muted">Open it again to reconnect.</p></div>';
 };
+
+// ---------- computers: discovery, pairing, sessions ----------
+let peers = {}, target = "", pairOpen = "", lastNotice = -1, dismissed = new Set(), devKey = "";
+const osLabel = (o) => ({ darwin: "Mac", windows: "Windows PC", linux: "Linux PC" }[o] || "Computer");
+const statusCls = { "Connected": "connected", "Paired": "paired", "Waiting for approval": "waiting", "Wants to pair": "wants", "Offline": "offline" };
+const targetName = () => ((peers.devices || []).find(d => d.id === target) || {}).name || "that computer";
+
+async function pollPeers() {
+  try { peers = await api("/api/peers"); } catch { return; }
+  for (const n of peers.notices || []) { if (lastNotice >= 0 && n.n > lastNotice) toast(n.text); }
+  lastNotice = Math.max(lastNotice, 0, ...(peers.notices || []).map(n => n.n));
+  renderDevices(); renderTarget();
+  // Show a new incoming request straight away.
+  if (!pairOpen) {
+    const inc = (peers.requests || []).find(r => !r.outgoing && r.state === "pending" && !dismissed.has(r.req));
+    if (inc) openPair(inc.req);
+  }
+  renderPair();
+}
+
+function renderDevices() {
+  const devs = peers.devices || [], disc = peers.discovery || {};
+  if (peers.self) { $("selfName").textContent = peers.self.name; $("selfId").textContent = "· ID " + peers.self.short; }
+  // Same name on two devices: the ID tells them apart.
+  const count = {}; devs.forEach(d => count[d.name.toLowerCase()] = (count[d.name.toLowerCase()] || 0) + 1);
+  const key = JSON.stringify([devs, disc]);
+  if (key === devKey) return;
+  devKey = key;
+  const ul = $("devList"); ul.innerHTML = "";
+  for (const d of devs) {
+    const li = document.createElement("li");
+    const btns = [];
+    if (d.status === "Available") btns.push(["pair", "Send Pair Request", "primary"]);
+    if (d.status === "Waiting for approval") btns.push(["view", "View request", ""]);
+    if (d.status === "Wants to pair") btns.push(["view", "Respond", "primary"]);
+    if (d.status === "Paired") btns.push(["connect", "Connect", "primary"]);
+    if (d.status === "Connected") btns.push(["disconnect", "Disconnect", ""]);
+    li.innerHTML = `<span class="osico">${icon(d.os === "darwin" ? "laptop" : "monitor")}</span>
+      <div class="grow"><div class="fname"></div><div class="meta"><span class="pill ${statusCls[d.status] || ""}"></span> <span class="small"></span></div></div>
+      ${btns.map(b => `<button data-a="${b[0]}" class="${b[2]}">${b[1]}</button>`).join("")}
+      ${d.paired ? `<button class="icon-btn del" data-a="remove" title="Remove pairing">${icon("trash")}</button>` : ""}`;
+    li.querySelector(".fname").textContent = d.name;
+    li.querySelector(".pill").textContent = d.status;
+    li.querySelector(".small").textContent = "· " + osLabel(d.os) + (count[d.name.toLowerCase()] > 1 || d.paired || (peers.self && d.name === peers.self.name) ? " · " + d.short : "");
+    li.querySelectorAll("[data-a]").forEach(b => b.onclick = () => deviceAction(d, b.dataset.a, b));
+    ul.appendChild(li);
+  }
+  const note = $("devNote");
+  note.hidden = false;
+  if (disc.state === "unavailable") note.innerHTML = `<b>Discovery unavailable</b><span></span>`, note.querySelector("span").textContent = (disc.error || "") + " Paired computers can still connect.";
+  else if (!devs.some(d => d.online) && disc.state === "searching") note.innerHTML = `<span class="spin"></span>Searching this network…`;
+  else if (!devs.some(d => d.online)) note.innerHTML = `<b>No computers found</b>Open WiFi Transfer on the other Mac or PC and make sure it's on the same Wi-Fi.` +
+    (info.os === "windows" ? " On Windows, the network must be set to Private." : "");
+  else note.hidden = true;
+}
+
+async function deviceAction(d, a, btn) {
+  btn.disabled = true;
+  try {
+    if (a === "pair") {
+      const r = await post(`/api/peers/${d.id}/pair`);
+      if (r.incoming) toast(d.name + " already sent you a request");
+      dismissed.delete(r.req); await pollPeers(); openPair(r.req);
+    }
+    if (a === "view") { dismissed.delete(d.req); openPair(d.req); }
+    if (a === "connect") { btn.textContent = "Connecting…"; await post(`/api/peers/${d.id}/connect`); toast("Connected to " + d.name, true); }
+    if (a === "disconnect") { await post(`/api/peers/${d.id}/disconnect`); if (target === d.id) target = ""; }
+    if (a === "remove") {
+      if (!await ask("Remove this pairing?", `"${d.name}" will need to send a new pair request, and be accepted here, before it can connect again.`, "Remove")) return;
+      await post(`/api/peers/${d.id}/remove`); if (target === d.id) target = ""; toast("Removed " + d.name);
+    }
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; devKey = ""; pollPeers(); }
+}
+
+function renderTarget() {
+  const sel = $("target"), paired = (peers.devices || []).filter(d => d.paired);
+  if (target && !paired.some(d => d.id === target && d.connected)) {
+    if (!currentXhr) { toast(targetName() + " disconnected. Sending to phones instead."); target = ""; }
+  }
+  const opts = [["", "Phones and TVs (shared folder)", false]].concat(paired.map(d =>
+    [d.id, d.name + (d.connected ? "" : d.online ? " (not connected)" : " (offline)"), !d.connected]));
+  const html = opts.map(o => `<option value="${o[0]}"${o[2] ? " disabled" : ""}></option>`).join("");
+  const k = JSON.stringify(opts);
+  if (sel.dataset.k !== k) {
+    sel.innerHTML = html; sel.dataset.k = k;
+    [...sel.options].forEach((o, i) => o.textContent = opts[i][1]);
+  }
+  sel.value = target;
+  const name = target ? targetName() : "";
+  $("dropTitle").textContent = target ? "Send files to " + name : "Send files to your phone";
+  $("dropHint").textContent = target ? "Files go straight into WiFi Transfer on " + name + "." : "Drag and drop files anywhere in this window, or choose them.";
+  document.querySelector("#dropcover div").lastChild.textContent = target ? "Drop to send to " + name : "Drop to send to your phone";
+}
+$("target").onchange = (e) => { target = e.target.value; renderTarget(); };
+$("devRefresh").onclick = async () => {
+  try { await post("/api/peers/refresh"); peers.discovery = { state: "searching" }; devKey = ""; renderDevices(); toast("Searching for computers…"); } catch (e) { toast(e.message); }
+};
+
+function openPair(req) { pairOpen = req; pairKey = ""; $("pairModal").classList.add("show"); renderPair(); }
+function closePair() {
+  if (pairOpen) dismissed.add(pairOpen);
+  pairOpen = ""; $("pairModal").classList.remove("show");
+}
+let pairKey = "";
+function renderPair() {
+  if (!pairOpen) return;
+  const r = (peers.requests || []).find(x => x.req === pairOpen);
+  if (!r) { closePair(); return; }
+  // The other computer's request replaced ours (both clicked at once): show theirs.
+  if (r.outgoing && r.state === "crossed") {
+    const inc = (peers.requests || []).find(x => !x.outgoing && x.id === r.id && x.state === "pending");
+    if (inc) { pairOpen = inc.req; toast(r.name + " sent you a request at the same time"); return renderPair(); }
+  }
+  const n = r.name, who = osLabel(r.os) + " · ID " + r.short;
+  const left = r.left > 0 ? ` (${r.left > 90 ? Math.ceil(r.left / 60) + " min" : r.left + " s"} left)` : "";
+  let title = "", text = "", showCode = false, btns = [];
+  const close = ["Close", "", closePair];
+  const act = (a) => async () => { try { await post(`/api/pairs/${r.req}/${a}`); pollPeers(); } catch (e) { toast(e.message); } };
+  const retry = ["Try again", "primary", async () => {
+    try { const x = await post(`/api/peers/${r.id}/pair`); dismissed.delete(x.req); openPair(x.req); pollPeers(); } catch (e) { toast(e.message); } }];
+  if (r.outgoing) {
+    switch (r.state) {
+      case "sending": title = "Sending pair request…"; text = "Contacting " + n + "."; btns = [["Cancel", "", act("cancel")]]; break;
+      case "waiting": title = "Waiting for approval"; showCode = true;
+        text = `Check that ${n} shows this same code, then accept the request there.${left}`; btns = [["Cancel", "", act("cancel")]]; break;
+      case "accepted": title = n + " accepted"; showCode = true;
+        text = `Does ${n} show this same code? Only pair if it matches.${left}`;
+        btns = [["Codes don't match", "", act("cancel")], ["Pair", "primary", act("confirm")]]; break;
+      case "paired": title = "Paired with " + n; text = "Connect to it to send files. Pairing alone doesn't send anything.";
+        btns = [close, ["Connect now", "primary", async () => { closePair(); try { await post(`/api/peers/${r.id}/connect`); toast("Connected to " + n, true); } catch (e) { toast(e.message); } pollPeers(); }]]; break;
+      case "declined": title = n + " declined"; text = "The request was declined on " + n + "."; btns = [close, retry]; break;
+      case "cancelled": title = "Request cancelled"; text = "The pair request was cancelled."; btns = [close, retry]; break;
+      case "expired": title = "Request expired"; text = n + " didn't respond in time."; btns = [close, retry]; break;
+      case "crossed": title = "Request crossed"; text = n + " is sending you a request at the same time. Answer it when it appears."; btns = [close]; break;
+      default: title = "Couldn't pair"; text = r.error || "Something went wrong."; btns = [close, retry];
+    }
+  } else {
+    switch (r.state) {
+      case "pending": title = n + " wants to pair"; showCode = true;
+        text = `Accept only if ${n} shows this same code. Paired computers can connect and send you files.${left}`;
+        btns = [["Decline", "", async () => { await act("decline")(); closePair(); }], ["Accept", "primary", act("accept")]]; break;
+      case "accepted": title = "Waiting for " + n; showCode = true; text = `Waiting for ${n} to confirm the code.${left}`;
+        btns = [["Cancel", "", async () => { await act("decline")(); closePair(); }]]; break;
+      case "paired": title = "Paired with " + n; text = n + " can now connect to this computer. Remove the pairing any time under Computers."; btns = [close]; break;
+      case "cancelled": title = "Request cancelled"; text = n + " cancelled the request" + (r.error ? " (" + r.error + ")" : "") + "."; btns = [close]; break;
+      case "expired": title = "Request expired"; text = "The request from " + n + " timed out. Ask them to send it again."; btns = [close]; break;
+      case "declined": closePair(); return;
+      default: title = "Pairing failed"; text = "The request from " + n + " could not be verified."; btns = [close];
+    }
+  }
+  $("pTitle").textContent = title; $("pWho").textContent = n + " · " + who; $("pText").textContent = text;
+  $("pCode").hidden = !showCode; $("pCode").textContent = r.code ? r.code.slice(0, 3) + " " + r.code.slice(3) : "";
+  // Rebuild the buttons only when the request changes state, so a click is
+  // never lost to a refresh of the countdown.
+  const key = r.req + "|" + r.state;
+  if (key === pairKey) return;
+  pairKey = key;
+  const row = $("pBtns"); row.innerHTML = "";
+  for (const [label, cls, fn] of btns) {
+    const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls;
+    b.onclick = async () => { row.querySelectorAll("button").forEach(x => x.disabled = true); try { await fn(); } finally { row.querySelectorAll("button").forEach(x => x.disabled = false); } };
+    row.appendChild(b);
+  }
+  (row.querySelector(".primary") || row.lastChild)?.focus();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("pairModal").classList.contains("show")) closePair(); });
 
 start().catch(() => {});
 </script>

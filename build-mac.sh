@@ -45,7 +45,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>Send files between this Mac, phones and TVs over Wi-Fi.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>WiFi Transfer uses your local network so phones and TVs can send and receive files.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>WiFi Transfer uses your local network so phones, TVs and other computers running WiFi Transfer can find this Mac and send and receive files.</string>
+  <key>NSBonjourServices</key><array><string>_wifitransfer._tcp</string></array>
   <key>NSDownloadsFolderUsageDescription</key><string>WiFi Transfer saves received files in Downloads/WiFi Transfer.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>

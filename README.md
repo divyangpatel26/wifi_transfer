@@ -39,6 +39,26 @@ Runs on macOS 13 (Ventura) or later, on both Apple Silicon and Intel Macs.
 The status at the top right shows when a phone is connected. The taskbar icon flashes when a file arrives.
 Closing the window stops sharing.
 
+## Send files to another Mac or PC
+
+Two computers running WiFi Transfer on the same network (Mac and Windows in any combination) can pair and
+send files straight to each other.
+
+1. Open WiFi Transfer on both. Each lists the other under **Computers** (use **Refresh** to search again).
+2. On one, click **Send Pair Request**. Both screens show the same 6-digit code.
+3. On the other computer, check the code and click **Accept** (or **Decline**). Back on the first, confirm the
+   code matches and click **Pair**. Both now show the device as **Paired**.
+4. Click **Connect**. Once both show **Connected**, pick the computer under **Send to** above the drop area and
+   send files as usual. They arrive in the other computer's WiFi Transfer folder.
+
+Paired computers are remembered, even if their IP address changes: next time just click **Connect**.
+Remove a pairing with the trash icon; that computer then needs a new, accepted request to connect again.
+Pairing never sends files on its own.
+
+If no computers appear: both must be on the same Wi-Fi (not a guest network), on Windows the network must
+be **Private**, and on a Mac allow WiFi Transfer to find devices on the local network
+(System Settings → Privacy & Security → Local Network) and to accept incoming connections.
+
 ## LG TV: save PC files to a pen drive
 
 webOS apps can't write to USB drives, but the TV's own **Web Browser** can download to one.
@@ -103,6 +123,10 @@ and `dist/com.wifitransfer.tv_1.0.0_all.ipk` (LG TV app; needs Node.js).
 | `winres/winres.json` | Exe icon, version info, high-DPI manifest |
 | `tools/mkicon` | Generates the app icon |
 | `tv.go` | PC side of the TV app: discovery, pairing, the "Save to USB" page |
+| `discovery.go` | Finds other computers with mDNS/DNS-SD (`_wifitransfer._tcp`) |
+| `peers.go` | Computer pairing, sessions and sending files over mutual TLS |
+| `identity.go`, `keystore_*.go` | Device key: macOS Keychain, Windows DPAPI |
+| `peers_test.go` | Pairing tests (`go test ./...`) |
 | `tv/app/` | The webOS TV app (plain ES5 for older TVs) |
 
 ## Security
@@ -110,3 +134,13 @@ and `dist/com.wifitransfer.tv_1.0.0_all.ipk` (LG TV app; needs Node.js).
 Each start makes a new random 6-digit PIN (the QR code includes it). Only the PC itself can see the
 PIN, change settings or open files. Traffic is plain HTTP on your local network: fine at home,
 but avoid using it on public Wi-Fi.
+
+Computer pairing is separate and encrypted. Each install has its own key (in the macOS Keychain, or protected
+with Windows DPAPI); its fingerprint is the device ID. Computers talk over mutual TLS on the next port
+(8766 by default) and trust each other only by that fingerprint, after a user on each side has checked the
+same 6-digit code. The code is derived from both keys and fresh random values exchanged with a commitment,
+so a device in the middle can't make the codes match. Requests expire after 2 minutes and can't be replayed.
+Files sent between paired computers are encrypted in transit.
+
+To try pairing with two copies on one computer, give each its own ports and profile folder:
+`WiFiTransfer -port 9765 -profile /tmp/a` and `WiFiTransfer -port 9865 -profile /tmp/b`.
